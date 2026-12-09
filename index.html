@@ -2125,11 +2125,11 @@
         const line = String(parseInt(hs.slice(-2), 10));  // "204" → "4", "2405" → "5"
         const linePinned = pinned.filter(i => {
           const dl = String(i.dong || '');
-          // "동" 뒤 토큰들로 판정: "202동 3.4"·"210동 3.5 /1.2"의 라인 토큰,
-          // "102동 1202호" 같은 호수 전용 행은 호수 토큰 자체로 매칭
-          const after = dl.split('동')[1] || '';
-          const tokens = after.match(/\d+/g) || [];
-          return tokens.includes(hs) || tokens.includes(line);
+          // "202동 3.4"에서 라인 부분 추출
+          const m = dl.match(/\d+동\s*([\d.]+)/);
+          if (!m) return false;
+          const lines = m[1].split('.');
+          return lines.includes(line);
         });
         if (linePinned.length) {
           // 라인 매칭된 것 + 같은 동의 공통 행(라인 표기 없는 것)을 함께 표시
@@ -2148,17 +2148,22 @@
               restHtml;
           }
         } else {
-          // 라인 매칭 실패 (2026-12-08 박동민 지시): 해당 라인 비번이 DB에 없으면
-          // 다른 라인 비번을 목적지 답처럼 최상단에 띄우지 않는다.
-          // 같은 동의 공통 행만 위에 두고, 나머지 행은 전부 펼치기 뒤로 내린다.
-          const dongCommon = pinned.filter(i => String(i.dong || '').includes('공통'));
-          const visiblePinned = dongCommon;
-          const rest = baseItems.filter(i => visiblePinned.indexOf(i) < 0).sort((a, b) => cmpDong(a, b));
-          const pinnedHtml = visiblePinned.map(item => cardHtml({ item, d: 0, near: true }, false)).join('');
+          // 라인 매칭 실패 시 기존 동작 (호수 포함 여부로 정렬)
+          pinned.sort((a, b) => {
+            const ac = String(a.dong || '').includes('공통') ? 0 : 1;
+            const bc = String(b.dong || '').includes('공통') ? 0 : 1;
+            if (ac !== bc) return ac - bc;
+            const am = String(a.pw || '').includes(hs) ? 0 : 1;
+            const bm = String(b.pw || '').includes(hs) ? 0 : 1;
+            return am - bm || cmpDong(a, b);
+          });
+          const rest = baseItems.filter(i => pinned.indexOf(i) < 0).sort((a, b) => cmpDong(a, b));
+          const pinnedHtml = pinned.map(item => cardHtml({ item, d: 0, near: true }, false)).join('');
           const restHtml = rest.map(item => cardHtml({ item, d: 0, near: true }, false)).join('');
           if (!destExpanded) {
-            bodyHtml = pinnedHtml +
-              ((baseItems.length > visiblePinned.length)
+            const list = pinned.length ? pinned : baseItems;
+            bodyHtml = list.map(item => cardHtml({ item, d: 0, near: true }, false)).join('') +
+              ((pinned.length > 0 && baseItems.length > pinned.length)
                 ? '<button class="dest-expand-btn" onclick="expandDestPriority()">전체 동 펼치기 (' + items.length + '개)</button>' : '');
           } else {
             bodyHtml = pinnedHtml +
